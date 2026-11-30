@@ -12,10 +12,24 @@ const sceneLabels = [
   'Woodland Garden', 'Rose Garden', 'Paved Courtyard',
   'Home Study', 'Bedroom', 'Conservatory'
 ];
+// Visible surface starts at the left, middle and right of each scene.
+const floorEdges = [
+  [.73,.43,.69], [.68,.45,.68], [.73,.49,.74],
+  [.49,.45,.49], [.58,.50,.59], [.51,.45,.53],
+  [.58,.50,.60], [.63,.58,.64], [.62,.53,.63],
+  [.64,.50,.65], [.66,.50,.66], [.61,.44,.64],
+  [.57,.48,.51], [.56,.43,.57], [.55,.46,.53],
+  [.80,.49,.70], [.58,.59,.59], [.75,.58,.77],
+  [.69,.57,.52], [.65,.51,.61], [.72,.53,.46],
+  [.53,.46,.53], [.56,.51,.54], [.62,.52,.61],
+  [.72,.58,.63], [.64,.57,.73], [.70,.55,.70]
+];
 const scenes = sceneLabels.map((label, index) => ({
   label,
   atlas: `assets/scenes-${Math.floor(index / 9) + 1}.webp`,
-  tile: index % 9
+  tile: index % 9,
+  floor: floorEdges[index],
+  indoor: index % 9 >= 6
 }));
 const atlasLoads = new Map();
 let scene = scenes[0];
@@ -53,6 +67,7 @@ function paintLandscape() {
 }
 
 const cats = ['ginger', 'black', 'tabby', 'calico', 'white'];
+const curledCats = ['curled-ginger', 'curled-grey'];
 const others = ['terrier', 'labrador', 'rabbit', 'squirrel'];
 const images = {};
 let phase='loading',target=0,startTime=0,raf=0,messageTimeout=0,ready=false,rounds=0,best=null,roundAnimals=[];
@@ -92,25 +107,74 @@ function displayStats() {
 displayStats();
 const buttons=Array.from({length:10},(_,i)=>{const b=document.createElement('button');b.type='button';b.className='number';b.textContent=i+1;b.setAttribute('aria-label',`${i+1} ${i === 0 ? 'cat' : 'cats'}`);b.disabled=true;b.addEventListener('click',()=>guess(i+1));$('numbers').append(b);return b;});
 const rand=(a,b)=>a+Math.random()*(b-a),pick=a=>a[Math.floor(Math.random()*a.length)],shuffle=a=>{a=[...a];for(let i=a.length-1;i>0;i--){const j=Math.floor(Math.random()*(i+1));[a[i],a[j]]=[a[j],a[i]];}return a;};
-// y is the point where the animal's feet meet the ground.
+// A sprite is anchored where its feet or resting body touch the mapped surface.
 const lanes = [
-  {xs:[.10,.20,.30,.40,.50,.60,.70,.80,.90],y:.58,j:.010,w:.036,zone:'far'},
-  {xs:[.12,.24,.36,.48,.60,.72,.84,.95],y:.68,j:.012,w:.057,zone:'mid'},
-  {xs:[.10,.26,.42,.58,.74,.90],y:.79,j:.013,w:.082,zone:'mid'},
-  {xs:[.12,.31,.50,.69,.88],y:.93,j:.015,w:.113,zone:'near'}
+  {xs:[.10,.20,.30,.40,.50,.60,.70,.80,.90],depth:.20,w:.034,zone:'far'},
+  {xs:[.10,.21,.32,.43,.54,.65,.76,.87],depth:.40,w:.048,zone:'mid'},
+  {xs:[.10,.23,.36,.49,.62,.75,.88],depth:.62,w:.067,zone:'mid'},
+  {xs:[.12,.27,.42,.57,.72,.87],depth:.88,w:.098,zone:'near'}
 ];
-function layout(n){
- const groups=lanes.map(l=>shuffle(l.xs.map(x=>({x:x+rand(-.014,.014),y:l.y+rand(-l.j,l.j),w:l.w*rand(.85,1.15),zone:l.zone}))));
- // At least one cat at a distance, and for larger herds at least one close cat.
- const slots=[];if(n>=1)slots.push(groups[0].pop());if(n>=2)slots.push(groups[3].pop());if(n>=3)slots.push(groups[1].pop());
- const rest=shuffle(groups.flat());while(slots.length<n)slots.push(rest.pop());
- const decoyCount=3+Math.floor(Math.random()*5),decoySlots=rest.slice(0,decoyCount);
- const animals=[...slots.map((s,i)=>({...s,kind:'cat',name:pick(cats)})),...decoySlots.map((s,i)=>({...s,kind:'other',name:i === 0 ? pick(['terrier','labrador']) : i === 1 ? 'rabbit' : i === 2 ? 'squirrel' : pick(others)}))];
- return animals.map(a=>({...a,flip:Math.random()>.5})).sort((a,b)=>a.y-b.y);
+
+function surfaceEdge(x) {
+ const [left, middle, right] = scene.floor;
+ return x < .5 ? left + (middle - left) * x * 2
+               : middle + (right - middle) * (x - .5) * 2;
+}
+
+function makeSlot(lane, x) {
+ x += rand(-.013,.013);
+ const edge = surfaceEdge(x);
+ return {x, y: edge + (.97 - edge) * lane.depth + rand(-.005,.005),
+         w: lane.w * rand(.90,1.06), zone: lane.zone};
+}
+
+function overlapArea(a, b) {
+ const width = Math.max(0, Math.min(a.x + a.w/2, b.x + b.w/2) - Math.max(a.x - a.w/2, b.x - b.w/2));
+ const height = Math.max(0, Math.min(a.y, b.y) - Math.max(a.y - a.h, b.y - b.h));
+ return width * height;
+}
+
+function layout(n) {
+ const slots = shuffle(lanes.flatMap(lane => lane.xs.map(x => makeSlot(lane, x))));
+ const animals = [];
+ const bounds = [];
+ function place(kind, name, preferredZone) {
+   let bestIndex = 0;
+   let bestScore = Infinity;
+   for (const [index, slot] of slots.entries()) {
+     const shape = animalBounds({...slot, name});
+     const overlap = bounds.reduce((sum, other) => sum + overlapArea(shape, other), 0);
+     const preference = preferredZone && slot.zone !== preferredZone ? .025 : 0;
+     const score = overlap / (shape.w * shape.h) + preference;
+     if (score < bestScore) {
+       bestIndex = index;
+       bestScore = score;
+       if (score === 0) break;
+     }
+   }
+   const [slot] = slots.splice(bestIndex, 1);
+   const animal = {...slot, kind, name, flip: Math.random() > .5};
+   animals.push(animal);
+   bounds.push(animalBounds(animal));
+ }
+
+ const resting = scene.indoor || Math.random() < .65;
+ for (let i = 0; i < n; i++) {
+   const asleep = resting && (i === 0 || (scene.indoor && Math.random() < .25));
+   const zone = i === 0 && asleep ? 'near' : i < 2 ? 'far' : undefined;
+   place('cat', pick(asleep ? curledCats : cats), zone);
+ }
+ place('other', pick(['terrier', 'labrador']));
+ place('other', 'rabbit');
+ place('other', 'squirrel');
+ for (let extra = Math.floor(Math.random() * 5); extra > 0; extra--) {
+   place('other', pick(others));
+ }
+ return animals.sort((a,b) => a.y - b.y);
 }
 function animalBounds(animal) {
  const image = images[animal.name];
- const scale = {terrier: 1, labrador: 1.35, rabbit: .66, squirrel: .57}[animal.name] ?? 1;
+ const scale = {terrier: 1, labrador: 1.35, rabbit: .66, squirrel: .57, 'curled-ginger': .79, 'curled-grey': .79}[animal.name] ?? 1;
  const width = animal.w * W * scale;
  const height = width * image.height / image.width;
  const edge = width / 2 + 4;
@@ -119,9 +183,25 @@ function animalBounds(animal) {
 }
 function drawAnimal(a){
  const {im, w, h, x, y} = animalBounds(a);
- // Shadows become shorter and lighter in the distance.
- ctx.save();ctx.translate(x,y-h*.018);ctx.scale(1,.20);const gr=ctx.createRadialGradient(0,0,0,0,0,w*.44);gr.addColorStop(0,a.zone==='far'?'#18201745':'#18201770');gr.addColorStop(1,'#18201700');ctx.fillStyle=gr;ctx.beginPath();ctx.ellipse(0,0,w*.48,w*.48,0,0,Math.PI*2);ctx.fill();ctx.restore();
- ctx.save();ctx.translate(x,y);if(a.flip)ctx.scale(-1,1);ctx.filter=a.zone==='far'?'contrast(.82) saturate(.78) brightness(.95) blur(.45px)':'saturate(.86) brightness(.96)';ctx.drawImage(im,-w/2,-h,w,h);ctx.restore();
+ const resting = curledCats.includes(a.name);
+ ctx.save();
+ ctx.translate(x, y - h * (resting ? .07 : .02));
+ ctx.scale(1, resting ? .27 : .17);
+ const shadow = ctx.createRadialGradient(0,0,0,0,0,w*.51);
+ shadow.addColorStop(0, resting ? '#16140f90' : '#16140f65');
+ shadow.addColorStop(1, '#16140f00');
+ ctx.fillStyle = shadow;
+ ctx.beginPath();
+ ctx.ellipse(0,0,w*.51,w*.51,0,0,Math.PI*2);
+ ctx.fill();
+ ctx.restore();
+ ctx.save();
+ ctx.translate(x,y);
+ if(a.flip)ctx.scale(-1,1);
+ ctx.filter = a.zone === 'far' ? 'contrast(.87) saturate(.82) brightness(.94) blur(.45px)'
+   : scene.indoor ? 'saturate(.83) brightness(.92)' : 'saturate(.91) brightness(.97)';
+ ctx.drawImage(im,-w/2,-h,w,h);
+ ctx.restore();
 }
 function drawCatOutline(animal) {
  const {w, h, x, y} = animalBounds(animal);
@@ -261,7 +341,7 @@ function loadImage(name, url) {
   });
 }
 scene = pick(scenes);
-const requiredImages = Promise.all([...cats, ...others].map(name => loadImage(name, `assets/${name}.webp`)));
+const requiredImages = Promise.all([...cats, ...curledCats, ...others].map(name => loadImage(name, `assets/${name}.webp`)));
 Promise.all([requiredImages, prepareScene(scene)]).then(() => {
   sceneDeck = shuffle(scenes.filter(candidate => candidate !== scene));
   $('sceneTag').textContent = scene.label;
