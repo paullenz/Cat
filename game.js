@@ -52,9 +52,19 @@ const narrowGround = {
   'Hill Village Lane': [.15,.85],
   'Community Garden': [.22,.78]
 };
+// Approximate eye-level horizon for each photograph, independent of where
+// plants, furniture or walls hide the ground. A low foot position means a
+// closer animal even when it occupies the first available placement row.
+const sceneHorizons = [
+ .36,.38,.36, .34,.31,.32, .28,.29,.30,
+ .39,.36,.36, .33,.30,.31, .30,.28,.30,
+ .38,.36,.37, .32,.32,.30, .28,.29,.30,
+ .39,.36,.39, .34,.33,.35, .35,.37,.35,
+ .38,.38,.37, .34,.32,.32, .37,.36,.34,
+ .37,.34,.39, .34,.35
+];
 const scenes = sceneLabels.map((label, index) => {
  const indoor = index < 27 && index % 9 >= 6;
- const enclosed = [4,5,13,23,31,32,38,41,44,46,48,49].includes(index);
  return {
   label,
   atlas: `assets/scenes-${Math.floor(index / 9) + 1}.webp`,
@@ -62,7 +72,8 @@ const scenes = sceneLabels.map((label, index) => {
   floor: floorEdges[index],
   span: narrowGround[label] ?? [0,1],
   indoor,
-  scale: indoor ? 1.16 : enclosed ? .96 : .80
+  horizon: sceneHorizons[index],
+  cameraHeight: indoor ? 1.15 : 1.20
  };
 });
 const atlasLoads = new Map();
@@ -178,9 +189,10 @@ function layout(n) {
    let bestScore = Infinity;
    for (const [index, slot] of slots.entries()) {
      const shape = animalBounds({...slot, name});
-     const overlap = bounds.reduce((sum, other) => sum + overlapArea(shape, other), 0);
+     const overlap = bounds.reduce((sum, other) =>
+       sum + overlapArea(shape, other) / Math.min(shape.w * shape.h, other.w * other.h), 0);
      const preference = preferredZone && slot.zone !== preferredZone ? .025 : 0;
-     const score = overlap / (shape.w * shape.h) + preference;
+     const score = overlap + preference;
      if (score < bestScore) {
        bestIndex = index;
        bestScore = score;
@@ -217,7 +229,9 @@ const animalHeights = {
 
 function animalBounds(animal) {
  const image = images[animal.name];
- const pixelsPerMetre = H * scene.scale * (.035 + .28 * animal.depth ** 1.45);
+ // Ground-plane perspective: an animal's apparent height is proportional
+ // to its feet's distance below the horizon, relative to camera height.
+ const pixelsPerMetre = H * Math.max(.06, animal.y - scene.horizon) / scene.cameraHeight;
  const height = animalHeights[animal.name] * pixelsPerMetre * animal.size;
  const width = height * image.width / image.height;
  const edge = width / 2 + 4;
@@ -241,7 +255,7 @@ function drawAnimal(a){
  ctx.save();
  ctx.translate(x,y);
  if(a.flip)ctx.scale(-1,1);
- ctx.filter = a.zone === 'far' ? 'contrast(.87) saturate(.82) brightness(.94) blur(.45px)'
+ ctx.filter = a.y < scene.horizon + .20 ? 'contrast(.87) saturate(.82) brightness(.94) blur(.45px)'
    : scene.indoor ? 'saturate(.83) brightness(.92)' : 'saturate(.91) brightness(.97)';
  ctx.drawImage(im,-w/2,-h,w,h);
  ctx.restore();
