@@ -10,7 +10,15 @@ const sceneLabels = [
   'Hallway', 'Country Kitchen', 'Family Room',
   'New England Street', 'Mediterranean Street', 'Rainy Cobbles',
   'Woodland Garden', 'Rose Garden', 'Paved Courtyard',
-  'Home Study', 'Bedroom', 'Conservatory'
+  'Home Study', 'Bedroom', 'Conservatory',
+  'Canal Towpath', 'Village Green', 'Seaside Promenade',
+  'Orchard', 'Allotment', 'School Courtyard',
+  'Woodland Trail', 'Riverside Park', 'Farmyard',
+  'Suburban Cul-de-sac', 'Harbour Lane', 'Market Square',
+  'Botanical Garden', 'Estate Lawn', 'Herb Garden',
+  'Autumn Park', 'Picnic Meadow', 'Gravel Drive',
+  'Rainy Park Path', 'Sunny Back Lane', 'Hill Village Lane',
+  'Community Garden', 'Stone Terrace'
 ];
 // Visible surface starts at the left, middle and right of each scene.
 const floorEdges = [
@@ -22,15 +30,41 @@ const floorEdges = [
   [.80,.49,.70], [.58,.59,.59], [.75,.58,.77],
   [.69,.57,.52], [.65,.51,.61], [.72,.53,.46],
   [.53,.46,.53], [.56,.51,.54], [.62,.52,.61],
-  [.72,.58,.63], [.64,.57,.73], [.70,.55,.70]
+  [.72,.58,.63], [.64,.57,.73], [.70,.55,.70],
+  [.94,.56,.83], [.54,.49,.53], [.76,.50,.72],
+  [.60,.48,.62], [.89,.47,.89], [.60,.52,.63],
+  [.82,.47,.83], [.62,.53,.49], [.69,.47,.68],
+  [.65,.54,.65], [.78,.48,.80], [.60,.45,.63],
+  [.66,.49,.65], [.53,.44,.53], [.65,.52,.67],
+  [.66,.53,.54], [.49,.45,.48], [.79,.47,.77],
+  [.82,.48,.75], [.78,.48,.73], [.79,.53,.83],
+  [.91,.52,.95], [.71,.53,.67]
 ];
-const scenes = sceneLabels.map((label, index) => ({
+const narrowGround = {
+  'Canal Towpath': [.28,.86],
+  'Seaside Promenade': [.16,.84],
+  'Allotment': [.20,.80],
+  'Woodland Trail': [.17,.83],
+  'Harbour Lane': [.14,.84],
+  'Gravel Drive': [.16,.84],
+  'Rainy Park Path': [.18,.84],
+  'Sunny Back Lane': [.14,.87],
+  'Hill Village Lane': [.15,.85],
+  'Community Garden': [.22,.78]
+};
+const scenes = sceneLabels.map((label, index) => {
+ const indoor = index < 27 && index % 9 >= 6;
+ const enclosed = [4,5,13,23,31,32,38,41,44,46,48,49].includes(index);
+ return {
   label,
   atlas: `assets/scenes-${Math.floor(index / 9) + 1}.webp`,
   tile: index % 9,
   floor: floorEdges[index],
-  indoor: index % 9 >= 6
-}));
+  span: narrowGround[label] ?? [0,1],
+  indoor,
+  scale: indoor ? 1.16 : enclosed ? .96 : .80
+ };
+});
 const atlasLoads = new Map();
 let scene = scenes[0];
 let sceneDeck = [];
@@ -109,10 +143,10 @@ const buttons=Array.from({length:10},(_,i)=>{const b=document.createElement('but
 const rand=(a,b)=>a+Math.random()*(b-a),pick=a=>a[Math.floor(Math.random()*a.length)],shuffle=a=>{a=[...a];for(let i=a.length-1;i>0;i--){const j=Math.floor(Math.random()*(i+1));[a[i],a[j]]=[a[j],a[i]];}return a;};
 // A sprite is anchored where its feet or resting body touch the mapped surface.
 const lanes = [
-  {xs:[.10,.20,.30,.40,.50,.60,.70,.80,.90],depth:.20,w:.034,zone:'far'},
-  {xs:[.10,.21,.32,.43,.54,.65,.76,.87],depth:.40,w:.048,zone:'mid'},
-  {xs:[.10,.23,.36,.49,.62,.75,.88],depth:.62,w:.067,zone:'mid'},
-  {xs:[.12,.27,.42,.57,.72,.87],depth:.88,w:.098,zone:'near'}
+  {xs:[.10,.20,.30,.40,.50,.60,.70,.80,.90],depth:.20,zone:'far'},
+  {xs:[.10,.21,.32,.43,.54,.65,.76,.87],depth:.40,zone:'mid'},
+  {xs:[.10,.23,.36,.49,.62,.75,.88],depth:.62,zone:'mid'},
+  {xs:[.12,.27,.42,.57,.72,.87],depth:.88,zone:'near'}
 ];
 
 function surfaceEdge(x) {
@@ -122,10 +156,11 @@ function surfaceEdge(x) {
 }
 
 function makeSlot(lane, x) {
- x += rand(-.013,.013);
+ const [left, right] = scene.span;
+ x = left + (right - left) * x + rand(-.010,.010);
  const edge = surfaceEdge(x);
  return {x, y: edge + (.97 - edge) * lane.depth + rand(-.005,.005),
-         w: lane.w * rand(.90,1.06), zone: lane.zone};
+         depth: lane.depth, size: rand(.93,1.07), zone: lane.zone};
 }
 
 function overlapArea(a, b) {
@@ -161,7 +196,8 @@ function layout(n) {
  const resting = scene.indoor || Math.random() < .65;
  for (let i = 0; i < n; i++) {
    const asleep = resting && (i === 0 || (scene.indoor && Math.random() < .25));
-   const zone = i === 0 && asleep ? 'near' : i < 2 ? 'far' : undefined;
+   const zone = i === 0 ? (asleep ? 'near' : 'far')
+     : i === 1 ? (resting ? 'far' : 'near') : undefined;
    place('cat', pick(asleep ? curledCats : cats), zone);
  }
  place('other', pick(['terrier', 'labrador']));
@@ -172,11 +208,18 @@ function layout(n) {
  }
  return animals.sort((a,b) => a.y - b.y);
 }
+// Heights reflect these poses, including raised tails and ears.
+const animalHeights = {
+ ginger: .43, black: .46, tabby: .43, calico: .45, white: .42,
+ 'curled-ginger': .18, 'curled-grey': .17,
+ terrier: .43, labrador: .66, rabbit: .29, squirrel: .23
+};
+
 function animalBounds(animal) {
  const image = images[animal.name];
- const scale = {terrier: 1, labrador: 1.35, rabbit: .66, squirrel: .57, 'curled-ginger': .79, 'curled-grey': .79}[animal.name] ?? 1;
- const width = animal.w * W * scale;
- const height = width * image.height / image.width;
+ const pixelsPerMetre = H * scene.scale * (.035 + .28 * animal.depth ** 1.45);
+ const height = animalHeights[animal.name] * pixelsPerMetre * animal.size;
+ const width = height * image.width / image.height;
  const edge = width / 2 + 4;
  const x = Math.max(edge, Math.min(W - edge, animal.x * W));
  return {im: image, w: width, h: height, x, y: animal.y * H};
