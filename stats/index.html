@@ -1,0 +1,32 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="robots" content="noindex">
+<title>Cat! Stats</title>
+<style>
+:root{color-scheme:dark;background:#14231b;color:#f8f6e9;font:16px system-ui,sans-serif}
+body{max-width:760px;margin:0 auto;padding:32px 20px}
+h1{font:700 clamp(36px,8vw,64px) Georgia,serif;margin:0 0 24px}
+dl{display:grid;grid-template-columns:repeat(auto-fit,minmax(200px,1fr));gap:12px}
+dl div{background:#1c3024;border:1px solid #ffffff24;border-radius:12px;padding:16px}
+dt,p{color:#b8c8b7}dd{font-size:28px;font-weight:700;margin:4px 0 0}
+</style>
+</head>
+<body>
+<main>
+<h1>Cat! Stats</h1>
+<dl>
+<div><dt>Games played</dt><dd id="games">—</dd></div>
+<div><dt>Players</dt><dd id="players">—</dd></div>
+<div><dt>Average time</dt><dd id="average">—</dd></div>
+<div><dt>Total time spent guessing</dt><dd id="total">—</dd></div>
+<div><dt>Best ever time</dt><dd id="best">—</dd></div>
+</dl>
+<p id="status" role="status">Loading stats…</p>
+<p>Players are counted by browser. Average and best times use solved rounds. Total time includes lost rounds.</p>
+</main>
+<script src="stats.js?v=1"></script>
+</body>
+</html>
