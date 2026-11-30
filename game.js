@@ -321,9 +321,35 @@ function guess(n) {
  notify(`Wrong · ${hint}`);
 }
 
+const statsEndpoint = 'https://horse-game-stats.opal-rat-2323.chatgpt.site/cat/rounds';
+let statsPlayer;
+
+function reportRound(elapsedMs, solved) {
+ try {
+   if (!statsPlayer) {
+     statsPlayer = localStorage.getItem('cat-stats-player-v1');
+     if (!statsPlayer) {
+       statsPlayer = crypto.randomUUID();
+       localStorage.setItem('cat-stats-player-v1', statsPlayer);
+     }
+   }
+   const body = JSON.stringify({
+     id: crypto.randomUUID(),
+     player: statsPlayer,
+     elapsedMs: Math.round(elapsedMs),
+     solved
+   });
+   fetch(statsEndpoint, {method: 'POST', body, keepalive: true}).catch(() => {});
+ } catch {
+   // Personal scores remain available when reporting is unavailable.
+ }
+}
+
 function finishRound(solved) {
- const time = (performance.now() - startTime) / 1000;
+ const elapsedMs = performance.now() - startTime;
+ const time = elapsedMs / 1000;
  phase = 'finished';
+ reportRound(elapsedMs, solved);
  cancelAnimationFrame(raf);
  draw();
  $('timer').textContent = time.toFixed(2) + 's';
